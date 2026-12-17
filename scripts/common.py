@@ -101,7 +101,7 @@ def record_equity(con: sqlite3.Connection, equity: float, last_equity: float) ->
 
 # ---------- broker ----------
 
-def _load_env() -> None:
+def load_env() -> None:
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text().splitlines():
@@ -111,39 +111,29 @@ def _load_env() -> None:
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def trading_client():
-    """Alpaca client, paper only. Live trading is not part of the MVP."""
-    cfg = load_config()
-    if cfg.get("broker", {}).get("paper") is not True:
-        fail("Live trading is not part of the MVP. Set broker.paper: true.")
-    _load_env()
-    key, secret = os.environ.get("ALPACA_API_KEY"), os.environ.get("ALPACA_SECRET_KEY")
-    if not key or not secret:
-        fail("Missing ALPACA_API_KEY / ALPACA_SECRET_KEY. Put your paper keys in .env (see .env.example).")
-    from alpaca.trading.client import TradingClient
+def broker(cfg: dict | None = None):
+    """The configured broker adapter (paper only). Exits with a JSON error if it can't connect."""
+    from brokers import get_broker
 
-    return TradingClient(key, secret, paper=True)  # hard-coded: paper endpoint only
+    try:
+        return get_broker(cfg or load_config())
+    except Exception as e:
+        fail(f"Broker {((cfg or load_config()).get('broker') or {}).get('name')}: {e}")
 
 
-def account_snapshot(client) -> dict:
-    acct = client.get_account()
-    positions = client.get_all_positions()
-    return {
-        "equity": float(acct.equity),
-        "last_equity": float(acct.last_equity),
-        "cash": float(acct.cash),
-        "buying_power": float(acct.buying_power),
-        "trading_blocked": bool(acct.trading_blocked),
-        "positions": {
-            p.symbol: {
-                "qty": float(p.qty),
-                "market_value": float(p.market_value),
-                "avg_entry": float(p.avg_entry_price),
-                "unrealized_pl_pct": round(float(p.unrealized_plpc) * 100, 2),
-            }
-            for p in positions
-        },
-    }
+def account_snapshot(b, con=None) -> dict:
+    """Account + positions in one dict. last_equity falls back to local equity history."""
+    a = b.account()
+    if a.get("last_equity") is None:
+        a["last_equity"] = prior_equity(con or db(), a["equity"])
+    return {**a, "positions": b.positions(), "broker": b.name}
+
+
+def prior_equity(con: sqlite3.Connection, current: float) -> float:
+    today = now().date().isoformat()
+    row = con.execute("SELECT equity FROM equity WHERE substr(ts,1,10) < ? ORDER BY ts DESC LIMIT 1",
+                      (today,)).fetchone()
+    return row[0] if row else current
 
 
 # ---------- market regime (sentiment) ----------

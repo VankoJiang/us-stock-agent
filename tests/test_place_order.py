@@ -5,7 +5,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -43,7 +42,7 @@ class FlowTest(unittest.TestCase):
         if self.broker_fails:
             raise RuntimeError("broker down")
         self.submitted.append(coid)
-        return SimpleNamespace(id="broker-1", status="accepted")
+        return {"id": "broker-1", "status": "accepted"}
 
     def send(self, cfg=CFG, **kw):
         return place_order.checked_send(buy(), cfg, cfg["approval"], "usa-test-1", self.con, **kw)

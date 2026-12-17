@@ -2,7 +2,7 @@
 """Market data for the agent, as JSON.
 
   python scripts/fetch_data.py market            # VIX, VIX3M, SPY trend, breadth -> regime
-  python scripts/fetch_data.py account           # equity, cash, positions, open orders (Alpaca paper)
+  python scripts/fetch_data.py account           # equity, cash, positions, open orders (configured paper broker)
   python scripts/fetch_data.py scan              # one-line technicals for every watchlist ticker
   python scripts/fetch_data.py ticker AAPL       # technicals, fundamentals, earnings date, news
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
-from common import KILL_FILE, account_snapshot, emit, load_config, market_regime, trading_client  # noqa: E402
+from common import KILL_FILE, account_snapshot, broker, emit, load_config, market_regime  # noqa: E402
 
 
 def rsi(close, n=14):
@@ -59,20 +59,9 @@ def cmd_market(cfg):
 
 
 def cmd_account(cfg):
-    from alpaca.trading.enums import QueryOrderStatus
-    from alpaca.trading.requests import GetOrdersRequest
-
-    client = trading_client()
-    snap = account_snapshot(client)
-    orders = client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, nested=True))
-    snap["open_orders"] = [
-        {"id": str(o.id), "symbol": o.symbol, "side": str(o.side.value), "qty": o.qty, "type": str(o.type.value),
-         "limit": o.limit_price, "stop": o.stop_price, "class": str(o.order_class.value),
-         "submitted_at": o.submitted_at,
-         "legs": [{"side": str(l.side.value), "type": str(l.type.value), "limit": l.limit_price,
-                   "stop": l.stop_price} for l in (o.legs or [])]}
-        for o in orders
-    ]
+    b = broker(cfg)
+    snap = account_snapshot(b)
+    snap["open_orders"] = b.open_orders()
     snap["day_pl_pct"] = round((snap["equity"] / snap["last_equity"] - 1) * 100, 2) if snap["last_equity"] else 0
     snap["kill_switch"] = KILL_FILE.exists()
     snap["approval_mode"] = cfg.get("approval")

@@ -18,8 +18,8 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 from common import (  # noqa: E402
-    ACK_FILE, GUARD_FILE, KILL_FILE, account_snapshot, db, emit, load_config,
-    market_regime, now, orders_today, peak_equity, record_equity, trading_client,
+    ACK_FILE, GUARD_FILE, KILL_FILE, account_snapshot, broker, db, emit, load_config,
+    market_regime, now, orders_today, peak_equity, record_equity,
 )
 
 # ---------- emotion guard: hold loosened limits after a losing day ----------
@@ -214,21 +214,14 @@ def symbol_stats(symbol: str) -> dict:
     }
 
 
-def live_context(symbol: str, cfg: dict) -> tuple[dict, dict]:
+def live_context(symbol: str, cfg: dict, b=None) -> tuple[dict, dict]:
     """Gather everything check_order needs from the broker and market data.
     Returns (ctx, effective_cfg) with the emotion guard applied."""
-    from alpaca.trading.enums import QueryOrderStatus
-    from alpaca.trading.requests import GetOrdersRequest
-
-    client = trading_client()
-    snap = account_snapshot(client)
+    b = b or broker(cfg)
     con = db()
+    snap = account_snapshot(b, con)
     record_equity(con, snap["equity"], snap["last_equity"])
-    open_orders = client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN))
-    open_buy_value = sum(
-        float(o.qty or 0) * float(o.limit_price or 0)
-        for o in open_orders if str(o.side).lower().endswith("buy") and o.filled_qty in (None, "0", 0)
-    )
+    open_buy_value = b.open_buy_value()
 
     state = json.loads(GUARD_FILE.read_text()) if GUARD_FILE.exists() else None
     effective, new_state, note = guard_decide(cfg, state, snap["equity"] - snap["last_equity"], now())

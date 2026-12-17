@@ -7,8 +7,15 @@ approval: manual       # manual: every order waits for your OK. auto: agent subm
                        # (needs a one-time `python scripts/acknowledge_risk.py` in your own terminal)
 
 broker:
-  name: alpaca
-  paper: true          # the MVP trades paper only; live trading is refused in code
+  name: sim            # sim | alpaca | tradier | ibkr  (see README: Brokers)
+  paper: true          # paper / sandbox only; every adapter refuses live trading in code
+  sim:                 # built-in simulator: no account needed, fills from daily prices
+    starting_cash: 100000
+  ibkr:                # TWS / IB Gateway logged in to a paper account (DU...)
+    host: 127.0.0.1
+    port: 7497         # TWS paper; IB Gateway paper is 4002
+    client_id: 17
+  # alpaca and tradier read their keys from .env (see .env.example)
 
 # The agent may only trade these tickers.
 watchlist: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, JPM, XOM, COST, UNH, SPY, QQQ]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The only way the agent trades. Runs the risk check, then (paper) Alpaca.
+"""The only way the agent trades. Runs the risk check, then the configured paper broker.
 
   Propose / place:
     python scripts/place_order.py --symbol AAPL --side buy --qty 10 --limit 190 --stop 178 [--take-profit 215] --reason "..."
@@ -23,7 +23,7 @@ import uuid
 from datetime import datetime, timedelta
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
-from common import KILL_FILE, PENDING_DIR, db, emit, fail, load_config, now, trading_client  # noqa: E402
+from common import KILL_FILE, PENDING_DIR, broker, db, emit, fail, load_config, now  # noqa: E402
 from risk_check import check_order, live_context  # noqa: E402
 
 
@@ -38,40 +38,13 @@ def log_order(con, order, status, approval, coid, broker_id=None, detail=None):
     con.commit()
 
 
-def submit(order: dict, coid: str):
-    from alpaca.trading.enums import OrderClass, OrderSide, TimeInForce
-    from alpaca.trading.requests import (
-        GetOrdersRequest, LimitOrderRequest, StopLossRequest, TakeProfitRequest,
-    )
-    from alpaca.trading.enums import QueryOrderStatus
-
-    client = trading_client()
-    sym = order["symbol"]
+def submit(order: dict, coid: str) -> dict:
+    """Send through the configured broker adapter (paper only). Returns {"id", "status"}."""
+    b = broker(load_config())
     if order["side"] == "sell":
-        # Free shares held by this ticker's open stop / take-profit legs first.
-        for o in client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[sym])):
-            client.cancel_order_by_id(o.id)
-        req = LimitOrderRequest(
-            symbol=sym, qty=order["qty"], side=OrderSide.SELL, time_in_force=TimeInForce.DAY,
-            limit_price=order["limit_price"], client_order_id=coid,
-        ) if order.get("limit_price") else None
-        if req is None:
-            from alpaca.trading.requests import MarketOrderRequest
-            req = MarketOrderRequest(symbol=sym, qty=order["qty"], side=OrderSide.SELL,
-                                     time_in_force=TimeInForce.DAY, client_order_id=coid)
-    else:
-        kwargs = dict(
-            symbol=sym, qty=order["qty"], side=OrderSide.BUY, time_in_force=TimeInForce.GTC,
-            limit_price=round(order["limit_price"], 2), client_order_id=coid,
-            stop_loss=StopLossRequest(stop_price=round(order["stop_price"], 2)),
-        )
-        if order.get("take_profit"):
-            kwargs.update(order_class=OrderClass.BRACKET,
-                          take_profit=TakeProfitRequest(limit_price=round(order["take_profit"], 2)))
-        else:
-            kwargs.update(order_class=OrderClass.OTO)
-        req = LimitOrderRequest(**kwargs)
-    return client.submit_order(req)
+        return b.submit_exit(order["symbol"], order["qty"], order.get("limit_price"), coid)
+    return b.submit_entry(order["symbol"], order["qty"], order["limit_price"], order["stop_price"],
+                          order.get("take_profit"), coid)
 
 
 def checked_send(order, cfg, approval, coid, con, ctx_file=None, dry_run=False, approved=False):
@@ -110,9 +83,10 @@ def checked_send(order, cfg, approval, coid, con, ctx_file=None, dry_run=False, 
     except Exception as e:  # broker rejected or unreachable
         log_order(con, order, "broker_error", mode, coid, detail={"error": str(e)})
         return 3, {**result, "sent": False, "status": "broker_error", "error": str(e)}
-    log_order(con, order, "submitted", mode, coid, broker_id=str(o.id), detail=result)
+    log_order(con, order, "submitted", mode, coid, broker_id=str(o["id"]), detail=result)
     return 0, {**result, "sent": True, "paper": True, "status": "submitted",
-               "broker_order_id": str(o.id), "broker_status": str(o.status)}
+               "broker": load_config()["broker"]["name"],
+               "broker_order_id": str(o["id"]), "broker_status": str(o["status"])}
 
 
 def main():

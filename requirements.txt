@@ -1,4 +1,9 @@
-alpaca-py>=0.30
+# core
 yfinance>=0.2.50
 pandas>=2.0
 PyYAML>=6.0
+# brokers: install the one you use (sim and tradier need nothing extra)
+alpaca-py>=0.30      # broker.name: alpaca
+# ib_async>=1.0      # broker.name: ibkr
+# MCP server for non-skill harnesses (Codex, Cursor, Gemini CLI, Claude Desktop, ...)
+# mcp>=1.2          # 1.x or 2.x
