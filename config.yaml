@@ -1,0 +1,40 @@
+# US stock agent: swing-mode MVP settings.
+# Tightening a limit takes effect at once. Loosening one (or switching
+# manual -> auto) is held for `emotion_guard.cooldown_hours` after a losing day.
+
+mode: swing            # the MVP supports swing only; day mode is a separate service (phase 3)
+approval: manual       # manual: every order waits for your OK. auto: agent submits on its own
+                       # (needs a one-time `python scripts/acknowledge_risk.py` in your own terminal)
+
+broker:
+  name: alpaca
+  paper: true          # the MVP trades paper only; live trading is refused in code
+
+# The agent may only trade these tickers.
+watchlist: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, JPM, XOM, COST, UNH, SPY, QQQ]
+
+risk:
+  max_position_pct: 10          # max value of one ticker, % of equity
+  max_risk_per_trade_pct: 1.0   # loss if the stop is hit, % of equity
+  max_stop_distance_pct: 8      # stop may sit at most this far below entry
+  max_open_positions: 8
+  max_orders_per_day: 5
+  daily_loss_limit_pct: 2.0     # today's loss at or past this: no new buys today
+  max_drawdown_pct: 10          # drop from peak equity at or past this: no new buys until you reset
+  min_price: 5
+  min_avg_dollar_volume: 20000000   # 20-day average, USD
+  use_margin: false             # false: buys must fit in cash
+  allow_short: false
+  pending_order_ttl_hours: 24   # manual approvals expire after this
+
+# Max total long exposure, % of equity, by market regime (computed in code from VIX, VIX3M, SPY trend, breadth).
+regime_exposure_cap_pct:
+  risk_on: 100
+  neutral: 70
+  risk_off: 40
+
+emotion_guard:
+  cooldown_hours: 24
+
+review:
+  outcome_after_days: 10        # decisions this old get scored for reflection
